@@ -1,0 +1,20 @@
+# Render Blueprint — deploy TWILL as a single free Node web service.
+#
+# The server serves the API, the Socket.IO endpoint and the built client on one
+# port, so no second service or CDN is needed.
+#
+# In Render: New + > Blueprint > pick this repository > Apply.
+services:
+  - type: web
+    name: twill
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      # Render injects PORT; the server must listen on all interfaces.
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: 22.11.0

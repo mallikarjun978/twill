@@ -1,0 +1,49 @@
+// TWILL persistence schema (optional).
+//
+// The running server keeps rooms in memory and needs no database.
+// This schema is provided for adding persistent accounts and match history:
+//   1. set DATABASE_URL in server/.env
+//   2. npx prisma generate
+//   3. npx prisma migrate dev --name init
+// See README.md "Persistence" for the honest status of this work.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?  @unique
+  googleId  String?  @unique
+  createdAt DateTime @default(now())
+  matches   MatchPlayer[]
+}
+
+model Match {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  mode      String
+  winnerId  String?
+  turns     Int      @default(0)
+  createdAt DateTime @default(now())
+  players   MatchPlayer[]
+}
+
+model MatchPlayer {
+  id       String  @id @default(cuid())
+  matchId  String
+  userId   String
+  color    String
+  threads  Int     @default(0)
+  finished Int     @default(0)
+  match    Match   @relation(fields: [matchId], references: [id])
+  user     User    @relation(fields: [userId], references: [id])
+
+  @@unique([matchId, userId])
+}
