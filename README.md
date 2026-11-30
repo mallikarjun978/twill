@@ -64,8 +64,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-service.ps1
 ```
 
 That registers the **TWILL Game Server** task (starts at every Windows logon,
-checks itself every five minutes, no administrator rights needed), starts it
-now, and prints the public link.
+checks itself every minute, no administrator rights needed), starts it now, and
+prints the public link. The tunnel is pinned to HTTP/2 over IPv4, because this
+machine's network drops outbound QUIC/UDP and IPv6 constantly and every drop
+kicked the players out.
 
 | File | Purpose |
 | --- | --- |

@@ -25,11 +25,11 @@ $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powersh
 $action = New-ScheduledTaskAction -Execute $powershell `
   -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$launcher`""
 $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-# A second, time-based trigger every five minutes is the watchdog: the launcher
-# exits at once when the supervisor is already alive, so this only does anything
-# if the supervisor ever dies.
+# A second, time-based trigger every minute is the watchdog: the launcher exits
+# at once when the supervisor is already alive, so this only does anything if the
+# supervisor ever dies (a reboot, a crash, or a Windows update).
 $watchdogTrigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) `
-  -RepetitionInterval (New-TimeSpan -Minutes 5)
+  -RepetitionInterval (New-TimeSpan -Minutes 1)
 $triggers = @($logonTrigger, $watchdogTrigger)
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
@@ -72,7 +72,8 @@ if (-not $url) {
 
 Write-Host ''
 Write-Host "TWILL task '$taskName' is registered and running." -ForegroundColor Green
-Write-Host 'It starts by itself at every Windows logon, so closing Freebuff no longer stops the game.'
+Write-Host 'It starts by itself at every Windows logon and restarts within a minute if it ever dies,'
+Write-Host 'so closing Freebuff (or anything else) no longer stops the game.'
 if ($url) {
   Write-Host "Public link: $url" -ForegroundColor Cyan
 } else {

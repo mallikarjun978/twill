@@ -25,7 +25,7 @@ if ($supervisor) {
     Write-Host ("Supervisor : running (pid $supervisor, since " + $process.StartTime + ")") -ForegroundColor Green
   }
 }
-if (-not $alive) { Write-Host 'Supervisor : not running (it restarts at next logon or within 5 minutes)' -ForegroundColor Yellow }
+if (-not $alive) { Write-Host 'Supervisor : not running (it restarts at next logon or within a minute)' -ForegroundColor Yellow }
 
 function Test-Http {
   param([string]$Url)

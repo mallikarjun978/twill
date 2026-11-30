@@ -106,6 +106,21 @@ function health() {
   })
 }
 
+/** Is the public link actually reachable from the internet right now? */
+function publicHealth(url) {
+  return new Promise((resolve) => {
+    const request = https.get(`${url}/api/health`, { timeout: 10000 }, (response) => {
+      response.resume()
+      resolve(response.statusCode === 200)
+    })
+    request.on('timeout', () => {
+      request.destroy()
+      resolve(false)
+    })
+    request.on('error', () => resolve(false))
+  })
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function download(url, destination) {
@@ -181,6 +196,7 @@ async function ensureTunnelBinary() {
 
 let serverProc = null
 let tunnelProc = null
+let tunnelRestartTimer = null
 let serverBackoff = 2000
 let tunnelBackoff = 4000
 let publicUrl = existsSync(urlFile) ? readFileSync(urlFile, 'utf8').trim() || null : null
@@ -236,9 +252,28 @@ function notePublicUrl(text) {
 function startTunnel() {
   if (shuttingDown || tunnelProc) return
   log('service', 'starting cloudflared tunnel')
+  if (tunnelRestartTimer) {
+    clearTimeout(tunnelRestartTimer)
+    tunnelRestartTimer = null
+  }
   tunnelProc = spawn(
     tunnelBinary,
-    ['tunnel', '--url', LOCAL, '--no-autoupdate', '--loglevel', 'info'],
+    [
+      'tunnel',
+      '--url',
+      LOCAL,
+      '--no-autoupdate',
+      // This network drops outbound UDP/QUIC and IPv6 constantly (the log shows
+      // "wsasendto ... unreachable network"), so QUIC kept re-registering and
+      // every reconnect kicked the players out. HTTP/2 over TCP on IPv4 holds
+      // one stable connection instead.
+      '--protocol',
+      'http2',
+      '--edge-ip-version',
+      '4',
+      '--loglevel',
+      'info',
+    ],
     { cwd: runtimeDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
   )
   const scan = (stream, scope) => {
@@ -262,12 +297,38 @@ function startTunnel() {
     tunnelProc = null
     log('tunnel', `exited (code=${code} signal=${signal})`)
     if (shuttingDown) return
+    // A watchdog restart already queued the next start; do not start twice.
+    if (tunnelRestartTimer) return
     const wait = tunnelBackoff
     tunnelBackoff = Math.min(tunnelBackoff * 2, 60000)
-    setTimeout(() => {
+    tunnelRestartTimer = setTimeout(() => {
+      tunnelRestartTimer = null
       if (!shuttingDown) startTunnel()
     }, wait)
   })
+}
+
+/**
+ * A cloudflared process can stay alive while its edge connection is wedged, so
+ * the public link answers nothing even though the local game is fine. Replace
+ * the tunnel in that case: the URL changes, but the game comes back.
+ */
+function restartTunnel(reason) {
+  if (shuttingDown) return
+  const stale = tunnelProc
+  tunnelProc = null
+  log('service', `tunnel is down from the internet (${reason}); restarting it`)
+  try {
+    if (stale) stale.kill()
+  } catch {
+    /* ignore */
+  }
+  if (!tunnelRestartTimer) {
+    tunnelRestartTimer = setTimeout(() => {
+      tunnelRestartTimer = null
+      if (!shuttingDown) startTunnel()
+    }, 2000)
+  }
 }
 
 /**
@@ -297,6 +358,8 @@ function killPortHolder() {
 }
 
 let healthMisses = 0
+let urlMisses = 0
+let tick = 0
 
 async function monitor() {
   while (!shuttingDown) {
@@ -309,6 +372,19 @@ async function monitor() {
         if (ready) {
           tunnelBackoff = 4000
           startTunnel()
+        }
+      } else if (publicUrl && tick % 6 === 0) {
+        // Roughly every 30 s: is the public link still serving? Eight misses in
+        // a row (~4 min) means the tunnel is wedged, not just reconnecting.
+        if (await publicHealth(publicUrl)) {
+          urlMisses = 0
+        } else {
+          urlMisses += 1
+          log('service', `public link missed a check (${urlMisses}/8): ${publicUrl}`)
+          if (urlMisses >= 8) {
+            urlMisses = 0
+            restartTunnel('8 failed public checks')
+          }
         }
       }
     } else if (serverProc) {
@@ -332,6 +408,7 @@ async function monitor() {
       killPortHolder()
       startServer()
     }
+    tick += 1
     await sleep(5000)
   }
 }
